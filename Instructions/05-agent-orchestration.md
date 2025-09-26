@@ -1,18 +1,20 @@
 ---
 lab:
-    title: 'Develop a multi-agent solution with Microsoft Agent Framework'
-    description: 'Learn to configure multiple agents to collaborate using the Microsoft Agent Framework SDK'
+    title: 'Develop a multi-agent solution with Semantic Kernel'
+    description: 'Learn to configure multiple agents to collaborate using the Semantic Kernel SDK'
 ---
 
 # Develop a multi-agent solution
 
-In this exercise, you'll practice using the sequential orchestration pattern in the Microsoft Agent Framework SDK. You'll create a simple pipeline of three agents that work together to process customer feedback and suggest next steps. You'll create the following agents:
+In this exercise, you'll practice using the sequential orchestration pattern in the Semantic Kernel SDK. You'll create a simple pipeline of three agents that work together to process customer feedback and suggest next steps. You'll create the following agents:
 
 - The Summarizer agent will condense raw feedback into a short, neutral sentence.
 - The Classifier agent will categorize the feedback as Positive, Negative, or a Feature request.
 - Finally, the Recommended Action agent will recommend an appropriate follow-up step.
 
-You'll learn how to use the Microsoft Agent Framework SDK to break down a problem, route it through the right agents, and produce actionable results. Let's get started!
+You'll learn how to use the Semantic Kernel SDK to break down a problem, route it through the right agents, and produce actionable results. Let's get started!
+
+> **Tip**: The code used in this exercise is based on the for Semantic Kernel SDK for Python. You can develop similar solutions using the SDKs for Microsoft .NET and Java. Refer to [Supported Semantic Kernel languages](https://learn.microsoft.com/semantic-kernel/get-started/supported-languages) for details.
 
 This exercise should take approximately **30** minutes to complete.
 
@@ -93,8 +95,10 @@ Now you're ready to create a client app that defines an agent and a custom funct
     ```
    python -m venv labenv
    ./labenv/bin/Activate.ps1
-   pip install azure-identity agent-framework
+   pip install python-dotenv azure-identity semantic-kernel --upgrade
     ```
+
+    > **Note**: Installing *semantic-kernel* automatically installs a semantic kernel-compatible version of *azure-ai-projects*.
 
 1. Enter the following command to edit the configuration file that is provided:
 
@@ -104,13 +108,13 @@ Now you're ready to create a client app that defines an agent and a custom funct
 
     The file is opened in a code editor.
 
-1. In the code file, replace the **your_openai_endpoint** placeholder with the endpoint for your project (copied from the project **Overview** page in the Azure AI Foundry portal). Replace the **your_model_deployment** placeholder with the name you assigned to your gpt-4o model deployment.
+1. In the code file, replace the **your_openai_endpoint** placeholder with the Azure Open AI endpoint for your project (copied from the project **Overview** page in the Azure AI Foundry portal under **Azure OpenAI**). Replace the **your_openai_api_key** with the API Key for your project, and ensure that the MODEL_DEPLOYMENT_NAME variable is set to your model deployment name (which should be *gpt-4o*).
 
 1. After you've replaced the placeholders, use the **CTRL+S** command to save your changes and then use the **CTRL+Q** command to close the code editor while keeping the cloud shell command line open.
 
 ### Create AI agents
 
-Now you're ready to create the agents for your multi-agent solution! Let's get started!
+Now you're ready to create the  agents for your multi-agent solution! Let's get started!
 
 1. Enter the following command to edit the **agents.py** file:
 
@@ -123,86 +127,143 @@ Now you're ready to create the agents for your multi-agent solution! Let's get s
     ```python
    # Add references
    import asyncio
-   from typing import cast
-   from agent_framework import ChatMessage, Role, SequentialBuilder, WorkflowOutputEvent
-   from agent_framework.azure import AzureOpenAIChatClient
-   from azure.identity import AzureCliCredential
+   from semantic_kernel.agents import Agent, ChatCompletionAgent, SequentialOrchestration
+   from semantic_kernel.agents.runtime import InProcessRuntime
+   from semantic_kernel.connectors.ai.open_ai import AzureChatCompletion
+   from semantic_kernel.contents import ChatMessageContent
+   from dotenv import load_dotenv
     ```
 
-1. In the **main** function, take a moment to review the agent instructions. These instructions define the behavior of each agent in the orchestration.
-
-1. Add the following code under the comment **Create the chat client**:
+1. After add references, under the comment *Initialize the AzureChatCompletion service with values from environment**, and add the following code to instance AzureChatCompletion service:
 
     ```python
-   # Create the chat client
-   chat_client = AzureOpenAIChatClient(credential=AzureCliCredential())
+    # Initialize the AzureChatCompletion service with values from environment
+    load_dotenv()
+    chat_completion_service = AzureChatCompletion(
+        deployment_name=os.getenv("AZURE_OPENAI_CHAT_DEPLOYMENT_NAME"),  
+        api_key=os.getenv("AZURE_OPENAI_API_KEY"),
+        endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
+        service_id=os.getenv("GLOBAL_LLM_SERVICE")
+    )
     ```
 
-1. Add the following code under the comment **Create agents**:
+1. In the **get_agents** function, add the following code under the comment **Create a summarizer agent**:
 
     ```python
-   # Create agents
-   summarizer = chat_client.create_agent(
-       instructions=summarizer_instructions,
-       name="summarizer",
-   )
-
-   classifier = chat_client.create_agent(
-       instructions=classifier_instructions,
-       name="classifier",
-   )
-
-   action = chat_client.create_agent(
-       instructions=action_instructions,
-       name="action",
+   # Create a summarizer agent
+   summarizer_agent = ChatCompletionAgent(
+       name="SummarizerAgent",
+       instructions="""
+       Summarize the customer's feedback in one short sentence. Keep it neutral and concise.
+       Example output:
+       App crashes during photo upload.
+       User praises dark mode feature.
+       """,
+       service=chat_completion_service,
    )
     ```
+
+1. Add the following code under the comment **Create a classifier agent**:
+
+    ```python
+   # Create a classifier agent
+   classifier_agent = ChatCompletionAgent(
+       name="ClassifierAgent",
+       instructions="""
+       Classify the feedback as one of the following: Positive, Negative, or Feature request.
+       """,
+       service=chat_completion_service,
+   )
+    ```
+
+1. Add the following code under the comment **Create a recommended action agent**:
+
+    ```python
+   # Create a recommended action agent
+   action_agent = ChatCompletionAgent(
+       name="ActionAgent",
+       instructions="""
+       Based on the summary and classification, suggest the next action in one short sentence.
+       Example output:
+       Escalate as a high-priority bug for the mobile team.
+       Log as positive feedback to share with design and marketing.
+       Log as enhancement request for product backlog.
+       """,
+       service=chat_completion_service,
+   )
+    ```
+
+1. Add the following code under the comment **Return a list of agents**:
+
+    ```python
+   # Return a list of agents
+   return [summarizer_agent, classifier_agent, action_agent]
+    ```
+
+    The order of the agents in this list will be the order that they are selected during the orchestration.
 
 ## Create a sequential orchestration
 
-1. In the **main** function, find the comment **Initialize the current feedback** and add the following code:
+1. In the **main** function, find the comment **Initialize the input task** and add the following code:
     
     ```python
-   # Initialize the current feedback
-   feedback="""
-   I use the dashboard every day to monitor metrics, and it works well overall. 
-   But when I'm working late at night, the bright screen is really harsh on my eyes. 
-   If you added a dark mode option, it would make the experience much more comfortable.
+   # Initialize the input task
+   task="""
+   I tried updating my profile picture several times today, but the app kept freezing halfway through the process. 
+   I had to restart it three times, and in the end, the picture still wouldn't upload. 
+   It's really frustrating and makes the app feel unreliable.
    """
     ```
 
-1. Under the comment **Build a sequential orchestration**, add the following code to define a sequential orchestration with the agents you defined:
+1. Under the comment **Create a sequential orchestration**, add the following code to define a sequential orchestration with a response callback:
 
     ```python
-   # Build sequential orchestration
-    workflow = SequentialBuilder().participants([summarizer, classifier, action]).build()
+   # Create a sequential orchestration
+   sequential_orchestration = SequentialOrchestration(
+       members=get_agents(),
+       agent_response_callback=agent_response_callback,
+   )
     ```
 
-    The agents will process the feedback in the order they are added to the orchestration.
+    The `agent_response_callback` will allow you to view the response from each agent during the orchestration.
 
-1. Add the following code under the comment **Run and collect outputs**:
+1. Add the following code under the comment **Create a runtime and start it**:
 
     ```python
-   # Run and collect outputs
-   outputs: list[list[ChatMessage]] = []
-   async for event in workflow.run_stream(f"Customer feedback: {feedback}"):
-       if isinstance(event, WorkflowOutputEvent):
-           outputs.append(cast(list[ChatMessage], event.data))
+   # Create a runtime and start it
+   runtime = InProcessRuntime()
+   runtime.start()
     ```
 
-    This code runs the orchestration and collects the output from each of the participating agents.
-
-1. Add the following code under the comment **Display outputs**:
+1. Add the following code under the comment **Invoke the orchestration with a task and the runtime**:
 
     ```python
-   # Display outputs
-   if outputs:
-       for i, msg in enumerate(outputs[-1], start=1):
-           name = msg.author_name or ("assistant" if msg.role == Role.ASSISTANT else "user")
-           print(f"{'-' * 60}\n{i:02d} [{name}]\n{msg.text}")
+   # Invoke the orchestration with a task and the runtime
+   orchestration_result = await sequential_orchestration.invoke(
+       task=task,
+       runtime=runtime,
+   )
     ```
 
-    This code formats and displays the messages from the workflow outputs you collected from the orchestration.
+1. Add the following code under the comment **Wait for the results**:
+
+    ```python
+   # Wait for the results
+   value = await orchestration_result.get(timeout=20)
+   print(f"\n****** Task Input ******{task}")
+   print(f"***** Final Result *****\n{value}")
+    ```
+
+    In this code, you retrieve and display the result of the orchestration. If the orchestration does not complete within the specified timeout, a timeout exception will be thrown.
+
+1. Find the comment **Stop the runtime when idle**, and add the following code:
+
+    ```python
+   # Stop the runtime when idle
+   await runtime.stop_when_idle()
+    ```
+
+    After processing is complete, stop the runtime to clean up resources.
 
 1. Use the **CTRL+S** command to save your changes to the code file. You can keep it open (in case you need to edit the code to fix any errors) or use the **CTRL+Q** command to close the code editor while keeping the cloud shell command line open.
 
@@ -231,25 +292,23 @@ Now you're ready to run your code and watch your AI agents collaborate.
     You should see some output similar to the following:
 
     ```output
-    ------------------------------------------------------------
-    01 [user]
-    Customer feedback:
-        I use the dashboard every day to monitor metrics, and it works well overall.
-        But when I'm working late at night, the bright screen is really harsh on my eyes.
-        If you added a dark mode option, it would make the experience much more comfortable.
+    # SummarizerAgent
+    App freezes during profile picture upload, preventing completion.
+    # ClassifierAgent
+    Negative
+    # ActionAgent
+    Escalate as a high-priority bug for the development team.
 
-    ------------------------------------------------------------
-    02 [summarizer]
-    User requests a dark mode for better nighttime usability.
-    ------------------------------------------------------------
-    03 [classifier]
-    Feature request
-    ------------------------------------------------------------
-    04 [action]
-    Log as enhancement request for product backlog.
+    ****** Task Input ******
+    I tried updating my profile picture several times today, but the app kept freezing halfway through the process.
+    I had to restart it three times, and in the end, the picture still wouldn't upload.
+    It's really frustrating and makes the app feel unreliable.
+
+    ***** Final Result *****
+    Escalate as a high-priority bug for the development team.
     ```
 
-1. Optionally, you can try running the code using different feedback inputs, such as:
+1. Optionally, you can try running the code using different task inputs, such as:
 
     ```output
     I use the dashboard every day to monitor metrics, and it works well overall. But when I'm working late at night, the bright screen is really harsh on my eyes. If you added a dark mode option, it would make the experience much more comfortable.
@@ -260,7 +319,7 @@ Now you're ready to run your code and watch your AI agents collaborate.
 
 ## Summary
 
-In this exercise, you practiced sequential orchestration with the Microsoft Agent Framework SDK, combining multiple agents into a single, streamlined workflow. Great work!
+In this exercise, you practiced sequential orchestration with the Semantic Kernel SDK, combining multiple agents into a single, streamlined workflow. Great work!
 
 ## Clean up
 
